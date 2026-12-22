@@ -79,6 +79,11 @@ pub enum Reason {
     DifferentContent,
     /// Identisch.
     Equal,
+    /// Namenskollision: Auf einem Dateisystem ohne Groß-/Kleinschreibung (FAT) würden Einträge zusammenfallen,
+    /// die sich nur darin unterscheiden (z. B. `Rebirth` und `rebirth`). Wird nie automatisch angefasst.
+    NameClash,
+    /// Der Name ist auf dem FAT-Ziel nicht erlaubt (z. B. `:`, `?`, `*` oder zu lang) und lässt sich dort nicht anlegen.
+    NameInvalid,
 }
 
 /// Ein Eintrag im Synchronisationsplan.
@@ -121,6 +126,9 @@ impl Entry {
     /// nur dort darf ein Typkonflikt (Datei ↔ Ordner) aufgelöst werden, indem die Gegenseite ersetzt wird.
     pub fn can_action(&self, action: Action, allow_delete: bool) -> bool {
         if self.reason == Reason::Equal {
+            return action == Action::Skip;
+        }
+        if matches!(self.reason, Reason::NameClash | Reason::NameInvalid) {
             return action == Action::Skip;
         }
         if self.reason == Reason::TypeMismatch {
@@ -211,7 +219,7 @@ impl Filter {
             Reason::LeftNewer => self.left_newer,
             Reason::RightNewer => self.right_newer,
             Reason::OnlyRight => self.only_right,
-            Reason::DifferentSize | Reason::DifferentContent | Reason::TypeMismatch => self.conflicts,
+            Reason::DifferentSize | Reason::DifferentContent | Reason::TypeMismatch | Reason::NameClash | Reason::NameInvalid => self.conflicts,
             Reason::Equal => self.equal,
         }
     }
@@ -263,7 +271,7 @@ pub fn summarize_filtered(entries: &[Entry], filter: Option<&Filter>) -> Summary
             Reason::OnlyRight => s.only_right += 1,
             Reason::LeftNewer => s.left_newer += 1,
             Reason::RightNewer => s.right_newer += 1,
-            Reason::DifferentSize | Reason::DifferentContent | Reason::TypeMismatch => s.conflicts += 1,
+            Reason::DifferentSize | Reason::DifferentContent | Reason::TypeMismatch | Reason::NameClash | Reason::NameInvalid => s.conflicts += 1,
             Reason::Equal => s.equal += 1,
         }
         if filter.is_some_and(|f| !f.matches(e)) {
@@ -423,10 +431,118 @@ fn scan_tree(root: &Path, include_hidden: bool, matcher: &Matcher, cancel: &Atom
     Ok(map)
 }
 
+/// Dateisystemtypen, die Groß-/Kleinschreibung nicht unterscheiden und die Windows-Namensregeln erzwingen.
+const FAT_TYPES: [&str; 4] = ["vfat", "msdos", "fat", "exfat"];
+
+/// Liest aus dem Text von `/proc/self/mountinfo` den Dateisystemtyp des Einhängepunkts, der `path` am längsten umschließt.
+fn fs_type_from_mountinfo(mountinfo: &str, path: &Path) -> Option<String> {
+    fn unescape(s: &str) -> String {
+        let (b, mut out, mut i) = (s.as_bytes(), Vec::new(), 0);
+        while i < b.len() {
+            if b[i] == b'\\' && i + 3 < b.len() && b[i + 1..i + 4].iter().all(u8::is_ascii_digit) {
+                if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 4], 8) {
+                    out.push(v);
+                    i += 4;
+                    continue;
+                }
+            }
+            out.push(b[i]);
+            i += 1;
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
+    let mut best: Option<(usize, String)> = None;
+    for line in mountinfo.lines() {
+        let Some((pre, post)) = line.split_once(" - ") else { continue };
+        let Some(mount) = pre.split(' ').nth(4) else { continue };
+        let Some(fstype) = post.split(' ').next() else { continue };
+        let mount = PathBuf::from(unescape(mount));
+        if path.starts_with(&mount) {
+            let len = mount.components().count();
+            if best.as_ref().is_none_or(|(l, _)| len >= *l) {
+                best = Some((len, fstype.to_string()));
+            }
+        }
+    }
+    best.map(|(_, t)| t)
+}
+
+/// Liegt der Ordner auf einem FAT-artigen Dateisystem (vfat, exFAT …)? Nur dort gelten die Sonderprüfungen.
+fn is_fat(path: &Path) -> bool {
+    let Ok(info) = fs::read_to_string("/proc/self/mountinfo") else { return false };
+    let abs = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    fs_type_from_mountinfo(&info, &abs).is_some_and(|t| FAT_TYPES.contains(&t.as_str()))
+}
+
+/// Ist ein einzelner Namensbestandteil auf FAT nicht erlaubt?
+fn fat_invalid_component(name: &str) -> bool {
+    name.chars().any(|c| (c as u32) < 0x20 || matches!(c, '<' | '>' | ':' | '"' | '\\' | '|' | '?' | '*'))
+        || name.ends_with(' ')
+        || name.ends_with('.')
+        || name.encode_utf16().count() > 255
+}
+
+/// Enthält der relative Pfad einen auf FAT unzulässigen Namen?
+fn fat_invalid_path(rel: &Path) -> bool {
+    rel.components().any(|c| fat_invalid_component(&c.as_os_str().to_string_lossy()))
+}
+
+/// Faltet einen Pfad auf Kleinbuchstaben (so vergleicht FAT Namen).
+fn fold(p: &Path) -> String {
+    p.to_string_lossy().to_lowercase()
+}
+
+/// Gleicht die Einträge beider Seiten für FAT-Seiten ab. Liefert die gefalteten Pfade der Namenskollisionen.
+///
+/// * Auf der FAT-Seite heißt ein Eintrag oft anders geschrieben (`rebirth`) als gegenüber (`Rebirth`); er wird
+///   dem Namen der Gegenseite zugeordnet, damit beide als derselbe Eintrag gelten.
+/// * Unterscheiden sich auf der Nicht-FAT-Seite mehrere Einträge nur durch die Schreibweise, fallen sie auf FAT
+///   zusammen. Solche Pfade werden zurückgegeben und später als Kollision gesperrt.
+fn reconcile_case(left: &mut BTreeMap<PathBuf, Meta>, right: &mut BTreeMap<PathBuf, Meta>, fat_left: bool, fat_right: bool) -> Vec<String> {
+    use std::collections::{HashMap, HashSet};
+    if !fat_left && !fat_right {
+        return Vec::new();
+    }
+    let mut clashes: HashSet<String> = HashSet::new();
+    let mut collect = |map: &BTreeMap<PathBuf, Meta>| {
+        let mut seen: HashMap<String, &PathBuf> = HashMap::new();
+        for k in map.keys() {
+            if let Some(other) = seen.insert(fold(k), k)
+                && other != k
+            {
+                clashes.insert(fold(k));
+            }
+        }
+    };
+    if fat_right {
+        collect(left);
+    }
+    if fat_left {
+        collect(right);
+    }
+    // Die FAT-Seite übernimmt die Schreibweise der Gegenseite (bei zwei FAT-Seiten: links).
+    let (fat, other) = if fat_right { (right, &*left) } else { (left, &*right) };
+    let names: HashMap<String, &PathBuf> = other.keys().map(|k| (fold(k), k)).collect();
+    let renames: Vec<(PathBuf, PathBuf)> = fat
+        .keys()
+        .filter_map(|k| {
+            let f = fold(k);
+            let o = names.get(&f)?;
+            (*o != k && !clashes.contains(&f)).then(|| (k.clone(), (*o).clone()))
+        })
+        .collect();
+    for (from, to) in renames {
+        if let Some(m) = fat.remove(&from) {
+            fat.insert(to, m);
+        }
+    }
+    clashes.into_iter().collect()
+}
+
 /// Standardaktion für einen Befund abhängig von Modus und Lösch-Option.
 pub fn default_action(reason: Reason, mode: Mode, delete_extra: bool) -> Action {
     match (mode, reason) {
-        (_, Reason::Equal) => Action::Skip,
+        (_, Reason::Equal | Reason::NameClash | Reason::NameInvalid) => Action::Skip,
         // Typkonflikt: nur ein Spiegel kann ihn lösen (die Gegenseite wandert in den Papierkorb).
         (Mode::Both, Reason::TypeMismatch) => Action::Skip,
         (Mode::LeftToRight, Reason::TypeMismatch) => if delete_extra { Action::CopyRight } else { Action::Skip },
@@ -516,7 +632,10 @@ pub fn scan_with_counts(left: &Path, right: &Path, mode: Mode, opts: &ScanOpts, 
         let r = scan_tree(right, opts.include_hidden, &matcher, cancel, &counts.right);
         (h.join().unwrap_or_else(|_| Err("Abgebrochen".into())), r)
     });
-    let (left_map, right_map) = (lres?, rres?);
+    let (mut left_map, mut right_map) = (lres?, rres?);
+    // Sonderprüfungen nur, wenn eine Seite auf FAT liegt (dort: keine Groß-/Kleinschreibung, eingeschränkte Zeichen).
+    let (fat_left, fat_right) = (is_fat(left), is_fat(right));
+    let clashes = reconcile_case(&mut left_map, &mut right_map, fat_left, fat_right);
 
     let mut all_keys: Vec<PathBuf> = left_map.keys().chain(right_map.keys()).cloned().collect();
     all_keys.sort();
@@ -614,6 +733,22 @@ pub fn scan_with_counts(left: &Path, right: &Path, mode: Mode, opts: &ScanOpts, 
             }
             (None, None) => continue,
         };
+        let mut entry = entry;
+        if !clashes.is_empty() {
+            let f = fold(&entry.rel);
+            if clashes.iter().any(|c| f == *c || f.strip_prefix(c.as_str()).is_some_and(|r| r.starts_with('/'))) {
+                entry.reason = Reason::NameClash;
+                entry.action = Action::Skip;
+            }
+        }
+        // Was nur auf der anderen Seite liegt, muss auf FAT neu angelegt werden: unzulässige Namen scheitern dort.
+        if entry.reason != Reason::NameClash
+            && ((fat_right && entry.reason == Reason::OnlyLeft) || (fat_left && entry.reason == Reason::OnlyRight))
+            && fat_invalid_path(&entry.rel)
+        {
+            entry.reason = Reason::NameInvalid;
+            entry.action = Action::Skip;
+        }
         entries.push(entry);
     }
     if cancel.load(Ordering::Relaxed) {
@@ -1032,6 +1167,60 @@ mod tests {
         let res = execute(&left, &right, &plan, &cancel, &mut quiet);
         assert!(res.unwrap_err().contains("1 Fehler"));
         assert!(right.join("z.txt").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn mountinfo_findet_fat_und_den_laengsten_einhaengepunkt() {
+        let info = "22 1 8:2 / / rw - ext4 /dev/sda2 rw\n40 22 8:17 / /run/media/volker/USB\\040STICK rw - vfat /dev/sdb1 rw\n41 22 8:18 / /mnt rw - exfat /dev/sdc1 rw\n";
+        let t = |p: &str| fs_type_from_mountinfo(info, Path::new(p));
+        assert_eq!(t("/run/media/volker/USB STICK/Backup").as_deref(), Some("vfat"));
+        assert_eq!(t("/home/volker").as_deref(), Some("ext4"));
+        assert_eq!(t("/mnt/x").as_deref(), Some("exfat"));
+    }
+
+    #[test]
+    fn fat_namen_werden_geprueft() {
+        assert!(fat_invalid_path(Path::new("Heat/https:www.x.desktop")));
+        assert!(fat_invalid_path(Path::new("a/frage?.txt")));
+        assert!(fat_invalid_path(Path::new("endet.")));
+        assert!(!fat_invalid_path(Path::new("Ordner/Übung ä ö ü.txt")));
+        // Der Bruchstrich U+2044 ist erlaubt, nur das echte `:` nicht.
+        assert!(!fat_invalid_path(Path::new("Heat/a\u{2044}b.desktop")));
+    }
+
+    fn meta(dir: bool) -> Meta {
+        Meta { is_dir: dir, size: 0, mtime: None }
+    }
+
+    #[test]
+    fn schreibweisen_werden_nur_bei_fat_abgeglichen() {
+        let mk = |names: &[&str]| names.iter().map(|n| (PathBuf::from(n), meta(false))).collect::<BTreeMap<_, _>>();
+        // Ohne FAT bleibt alles unverändert.
+        let (mut l, mut r) = (mk(&["Rebirth/a", "rebirth/a"]), mk(&["rebirth/a"]));
+        assert!(reconcile_case(&mut l, &mut r, false, false).is_empty());
+        assert_eq!(r.keys().next().unwrap(), Path::new("rebirth/a"));
+        // Mit FAT rechts: Kollision links erkannt, Schreibweise rechts wird nicht umgebogen.
+        let (mut l, mut r) = (mk(&["Rebirth/a", "rebirth/a"]), mk(&["rebirth/a"]));
+        assert_eq!(reconcile_case(&mut l, &mut r, false, true), vec!["rebirth/a".to_string()]);
+        // Ohne Kollision übernimmt FAT die Schreibweise der Gegenseite.
+        let (mut l, mut r) = (mk(&["Doku/Foto.JPG"]), mk(&["doku/foto.jpg"]));
+        assert!(reconcile_case(&mut l, &mut r, false, true).is_empty());
+        assert_eq!(r.keys().next().unwrap(), Path::new("Doku/Foto.JPG"));
+    }
+
+    #[test]
+    fn scan_markiert_nur_bei_fat_ziel_und_nicht_auf_normalem_dateisystem() {
+        // Auf dem normalen Dateisystem (tmp) bleibt ein Name mit ':' ein ganz normaler Eintrag.
+        let base = scratch("fatnormal");
+        let (l, r) = (base.join("l"), base.join("r"));
+        fs::create_dir_all(&r).unwrap();
+        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        write_timed(&l.join("a:b.txt"), "x", t);
+        let cancel = AtomicBool::new(false);
+        let plan = scan(&l, &r, Mode::LeftToRight, false, false, &cancel).unwrap();
+        assert_eq!(plan[0].reason, Reason::OnlyLeft);
+        assert_eq!(plan[0].action, Action::CopyRight);
         let _ = fs::remove_dir_all(&base);
     }
 }

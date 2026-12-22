@@ -300,6 +300,8 @@ pub fn plan_text(left: &Path, right: &Path, mode: Mode, opts: &ScanOpts, entries
             (Action::DeleteLeft, _) => ("✕ links löschen       ", ""),
             (Action::Skip, Reason::RightNewer | Reason::LeftNewer) => ("⊘ Ziel neuer, bleibt  ", ""),
             (Action::Skip, Reason::DifferentSize | Reason::DifferentContent | Reason::TypeMismatch) => ("⚠ Konflikt            ", ""),
+            (Action::Skip, Reason::NameClash) => ("⚠ Namenskollision FAT ", ""),
+            (Action::Skip, Reason::NameInvalid) => ("⚠ Name auf FAT unzulässig", ""),
             (Action::Skip, _) => ("⊘ ignoriert           ", ""),
         };
         let _ = writeln!(s, "{mark}{}{}{note}", e.rel.display(), if e.is_dir { "/" } else { "" });

@@ -4488,6 +4488,8 @@ impl App {
                                         sync::Reason::DifferentSize => ("Konflikt: Größe", col_warn),
                                         sync::Reason::DifferentContent => ("Konflikt: Inhalt", col_warn),
                                         sync::Reason::TypeMismatch => ("Konflikt: Datei/Ordner", col_warn),
+                                        sync::Reason::NameClash => ("Namenskollision (FAT)", col_warn),
+                                        sync::Reason::NameInvalid => ("Name auf FAT unzulässig", col_warn),
                                         sync::Reason::LeftNewer | sync::Reason::RightNewer if *mode != sync::Mode::Both => ("Ziel neuer – bleibt", p.dim),
                                         _ => ("ignoriert", col_danger),
                                     },

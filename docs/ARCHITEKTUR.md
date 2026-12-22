@@ -115,16 +115,12 @@ Fehlt eines, erklärt ein Dialog, wie es sich installieren lässt.
 Konvertierung mit echtem ffmpeg, Übersetzung). Die Oberfläche selbst wird nicht
 automatisch getestet; für Bildschirmfotos siehe unten.
 
-## Bauen und Verteilen
+## Bauen
 
-| Ziel | Befehl |
-|---|---|
-| Entwicklung | `cargo run`, `cargo test` |
-| Alle Pakete | `tools/build-release.sh` (Binary im Container mit alter glibc, siehe `how-to-use-a-conainer.md`) |
-| Einzelne Pakete | `tools/build-deb.sh`, `build-rpm.sh`, `build-portable.sh`, `build-flatpak.sh` |
-| USB-Version auf einen Stick | `./build_local.sh [--copy]` |
-| Landing-Page | `python3 tools/gen-site.py` (Vorlage `website/page.tpl`) |
-| Bildschirmfotos | `tools/make-demo-data.sh`, dann `tools/make-screenshots.sh` (Feature `screenshots`) |
+Entwicklung: `cargo run`, `cargo test`. Die Skripte für Pakete, Landing-Page und
+Bildschirmfotos gehören nicht zum Repository; fertige Pakete gibt es auf der Projektseite
+(rust-werkstatt.de). Für die Bildschirmfotos der Seite enthält der Code das Cargo-Feature
+`screenshots` (`cargo build --features screenshots`); es ist im normalen Build nicht aktiv.
 
 ## Konventionen
 

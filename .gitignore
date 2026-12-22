@@ -4,14 +4,13 @@
 /dist/
 /.flatpak-builder/
 
-# Landing-Page (wird aus website/page.tpl erzeugt und separat veröffentlicht)
+# Build-Skripte, Paketierung und Webseite: nur auf rust-werkstatt.de, nicht im Repository
+/build_local.sh
+/tools/*
+!/tools/test.sh
+/packaging/
 /website/
-
-# Fertige Pakete und Altlasten
-/packaging/*.deb
-/packaging/*.rpm
-/packaging/*.AppImage
-/packaging/*-install
+/how-to-use-a-conainer.md
 
 # Editor
 .vscode/

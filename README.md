@@ -168,16 +168,12 @@ nie überschrieben, Einträge mit `..` im Pfad (Zip-Slip) werden beim Entpacken 
 Cursor-Dateien links und rechts. Zwei Spalten mit Zeilennummern, Änderungen gelb, neue Zeilen grün,
 entfernte rot. `N`/`P` springen zum nächsten/vorigen Unterschied. Nur Text bis 2 MiB.
 
-**Release und Paket für Debian/KDE:**
+**Installation:** Fertige Pakete (deb, rpm, AppImage, Flatpak, AUR und eine portable USB-Version) gibt es auf
+[rust-werkstatt.de](https://rust-werkstatt.de). Aus dem Quelltext:
 
-    cargo build --release
-    MAINTAINER="Name <mail@domain>" tools/build-deb.sh   # → target/rcommander_1.0.0_amd64.deb
-    sudo apt install ./target/rcommander_1.0.0_amd64.deb
-    tools/install-user.sh                                 # alternativ: ohne Root nach ~/.local
-    tools/build-portable.sh                               # portabler USB-Stick-Ordner, .zip, .tar.gz (+ AppImage)
+    cargo build --release        # → target/release/rcommander
 
-**Portabler USB-Stick-Modus:** Liegt neben dem Programm eine Datei `portable` oder ein Ordner `config/` (wie von
-`tools/build-portable.sh` erzeugt), speichert RCommander Darstellung und Favoriten direkt im Ordner `config/` auf dem
+**Portabler USB-Stick-Modus:** Liegt neben dem Programm eine Datei `portable` oder ein Ordner `config/` (wie in der portablen USB-Version enthalten), speichert RCommander Darstellung und Favoriten direkt im Ordner `config/` auf dem
 USB-Stick statt in `~/.config/rcommander/`. Über `sh ./RCommander.sh` startet er auch auf FAT32/exFAT-Sticks mit
 `noexec`-Mount (und mit `--software` ohne GPU). Bei einem AppImage genügt ein Ordner `<Name>.AppImage.config` oder eine
 Datei `portable` neben dem AppImage.
@@ -185,9 +181,3 @@ Datei `portable` neben dem AppImage.
 Das Paket enthält Programm, `.desktop`-Eintrag (Kategorie Dateimanager, öffnet Ordner), Symbol
 und Lizenzhinweis. `StartupWMClass` entspricht der Wayland-App-ID, damit Plasma Symbol und
 Fenster zusammenführt. Empfohlen werden gvfs, gvfs-backends und gvfs-fuse für die Netzlaufwerke.
-
-## Release, Landing-Page und Bildschirmfotos
-
-- `tools/build-release.sh` – baut deb, rpm, AppImage, USB-Version, Quelltext-Archiv, PKGBUILD (und Flatpak, wenn das SDK da ist) nach `dist/` und `website/downloads/`.
-- `website/` – Landing-Page (DE/EN). `website/page.tpl` ist die Vorlage, `python3 tools/gen-site.py` erzeugt daraus `index.template.html`; `build-release.sh` setzt Version und Kaffee-Link ein (`src/about.rs`).
-- `tools/make-screenshots.sh` – fotografiert die App mit Demo-Daten (verschachteltes KWin, Cargo-Feature `screenshots`) nach `website/img/`. Die Demo-Daten erzeugt `tools/make-demo-data.sh` (nach `/tmp/rc-demo`).

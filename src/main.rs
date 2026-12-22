@@ -1659,6 +1659,7 @@ impl App {
                     Key::Named(Named::Delete) if mods.control() && mods.shift() => self.update(Message::OpenTrash),
                     Key::Named(Named::F8) | Key::Named(Named::Delete) => self.begin_op(OpKind::Delete),
                     Key::Named(Named::Enter) if mods.alt() => self.update(Message::OpenPerms),
+                    Key::Named(Named::Enter) if self.panel(side).entries.is_empty() => self.go_up(side),
                     Key::Named(Named::Enter) => self.open(side, cur as usize),
                     Key::Named(Named::Backspace) => self.go_up(side),
                     Key::Named(Named::Tab) if mods.control() => self.update(Message::NextTab),
@@ -1710,6 +1711,9 @@ impl App {
             }
             Message::Open(s, idx) => {
                 self.active = s;
+                if self.panel(s).entries.is_empty() {
+                    return self.go_up(s);
+                }
                 self.open(s, idx)
             }
             Message::Focus(s) => {
@@ -5374,7 +5378,21 @@ impl App {
             let list: Element<'a, Message> = if let Some(err) = &panel.error {
                 container(t(format!("Ordner nicht lesbar: {err}"), 13.0, p.marked)).padding(16).into()
             } else if panel.entries.is_empty() {
-                container(t("Dieser Ordner ist leer", 13.0, p.faint)).padding(16).into()
+                // Leerer Ordner: eine „..“-Zeile dient als sichtbarer Cursor, damit man sieht, welches Panel
+                // die Tastatur hat (Enter oder Klick geht eine Ebene hoch).
+                let (bg, border, fg) = if active { (p.row_active, p.accent, p.row_active_text.unwrap_or(p.dir_text)) } else { (p.row_inactive, Color::TRANSPARENT, p.dir_text) };
+                let up = container(
+                    row![container(icon(Icon::Up, 16.0, fg)).width(26).center_x(26), t("..  (eine Ebene hoch)", 13.0, fg)].align_y(iced::Alignment::Center),
+                )
+                .height(rh)
+                .width(Length::Fill)
+                .center_y(rh)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(bg)),
+                    border: Border { color: border, width: if active { 1.0 } else { 0.0 }, radius: 0.0.into() },
+                    ..Default::default()
+                });
+                column![mouse_area(up).on_press(Message::Click(side, 0, false)).on_double_click(Message::Open(side, 0)), container(t("Dieser Ordner ist leer", 13.0, p.faint)).padding(16)].into()
             } else {
                 scrollable(rows)
                     .id(panel.scroll_id.clone())

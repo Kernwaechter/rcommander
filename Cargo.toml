@@ -2,6 +2,8 @@
 name = "rcommander"
 version = "1.0.0"
 edition = "2024"
+authors = ["Rust-Werkstatt (Volker Dähn) <kontakt@rust-werkstatt.de>"]
+homepage = "https://rust-werkstatt.de"
 license = "GPL-3.0-or-later"
 description = "Moderner Zwei-Panel-Dateimanager in Rust mit iced (nur Wayland)"
 

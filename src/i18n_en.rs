@@ -500,6 +500,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Attr", "Attr"),
     ("Ordner nicht lesbar: {}", "Folder not readable: {}"),
     ("Dieser Ordner ist leer", "This folder is empty"),
+    ("..  (eine Ebene hoch)", "..  (up one level)"),
     ("{} Dateien, {} Ordner", "{} files, {} folders"),
     ("{} von {} markiert · {}", "{} of {} selected · {}"),
     ("{} frei von {}", "{} free of {}"),

@@ -1,0 +1,26 @@
+[package]
+name = "rcommander"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Moderner Zwei-Panel-Dateimanager in Rust mit iced (nur Wayland)"
+
+[features]
+# Nur für die Bildschirmfotos der Landing-Page (tools/make-screenshots.sh).
+screenshots = []
+
+[dependencies]
+# iced 0.14 ohne X11: nur Wayland (winit-Feature "wayland"). Zwei Renderer:
+# wgpu (GPU) und tiny-skia (Software, auch für Tests ohne GPU).
+iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "svg", "image", "wayland", "tokio", "markdown", "highlighter"] }
+iced-stilwahl = { path = "crates/iced-stilwahl" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rustix = { version = "1", features = ["fs"] }
+trash = "5"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+tar = "0.4.47"
+flate2 = "1.1.11"
+similar = "3.3.0"
+
+[profile.release]
+lto = "thin"

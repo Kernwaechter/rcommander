@@ -1,0 +1,43 @@
+[package]
+name = "iced-stilwahl"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Fluent-, Adwaita- (GNOME) und Breeze-Stil (KDE) für iced 0.14: Desktop-Erkennung, Farben, Metriken, Widget-Styles und Layout-Helfer"
+license = "MIT OR Apache-2.0"
+keywords = ["iced", "gui", "theme", "gnome", "kde"]
+categories = ["gui"]
+
+[dependencies]
+# Die Bibliothek braucht nur die Widget-Typen und das Theme. Den Renderer
+# (wgpu, tiny-skia) wählt die Anwendung über ihre eigenen iced-Features.
+# Das Fenstersystem steuern die Features dieser Crate (siehe unten), weil
+# winit auf Linux mindestens eines von beiden braucht, um zu kompilieren.
+# `thread-pool` ist nur nötig, damit iced allein überhaupt kompiliert (iced
+# verlangt einen Executor); eine Anwendung mit `tokio` überstimmt es.
+iced = { version = "0.14", default-features = false, features = ["thread-pool"] }
+
+[features]
+# Standard: nur Wayland. X11 gilt hier als nicht zukunftsfähig und wird nicht
+# mitkompiliert, solange niemand es ausdrücklich einschaltet.
+default = ["wayland"]
+# Reicht das Feature an iced weiter.
+wayland = ["iced/wayland"]
+# Zusätzlich X11 (und XWayland) unterstützen.
+x11 = ["iced/x11"]
+
+[dev-dependencies]
+# Nur für das Beispiel `demo`: reine Wayland-Sitzung, kein X11/XWayland.
+iced = { version = "0.14", default-features = false, features = [
+    "wgpu",
+    "tiny-skia",
+    "crisp",
+    "web-colors",
+    "thread-pool",
+    "tokio",
+] }
+iced_test = "0.14"
+
+[lints.rust]
+missing_docs = "warn"
+unreachable_pub = "warn"

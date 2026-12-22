@@ -1,0 +1,19 @@
+# Build-Ausgaben
+/target/
+/crates/*/target/
+/dist/
+/.flatpak-builder/
+
+# Landing-Page (wird aus website/page.tpl erzeugt und separat veröffentlicht)
+/website/
+
+# Fertige Pakete und Altlasten
+/packaging/*.deb
+/packaging/*.rpm
+/packaging/*.AppImage
+/packaging/*-install
+
+# Editor
+.vscode/
+.idea/
+*.swp
